@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Silence Cutter</title>
+    <link rel="stylesheet" href="styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <h2 class="plugin-title">Silence Cutter</h2>
+
+      <!-- Scope selector -->
+      <div class="field-group">
+        <label for="scope">Apply to</label>
+        <select id="scope">
+          <option value="sequence">Entire Sequence</option>
+          <option value="selected">Selected Clips</option>
+        </select>
+      </div>
+
+      <!-- Threshold -->
+      <div class="field-group">
+        <label for="threshold">
+          Threshold: <span id="threshold-display">-40</span> dB
+        </label>
+        <input
+          type="range"
+          id="threshold"
+          min="-60"
+          max="-10"
+          value="-40"
+          step="1"
+        />
+      </div>
+
+      <!-- Minimum silence duration -->
+      <div class="field-group">
+        <label for="min-duration">
+          Min silence: <span id="min-duration-display">0.5</span>s
+        </label>
+        <input
+          type="range"
+          id="min-duration"
+          min="0.1"
+          max="3.0"
+          value="0.5"
+          step="0.1"
+        />
+      </div>
+
+      <!-- Padding -->
+      <div class="field-group">
+        <label for="padding">
+          Padding: <span id="padding-display">0.05</span>s
+        </label>
+        <input
+          type="range"
+          id="padding"
+          min="0"
+          max="0.5"
+          value="0.05"
+          step="0.01"
+        />
+      </div>
+
+      <!-- Run button -->
+      <button id="run-btn" class="run-button">Run Silence Cutter</button>
+
+      <!-- Status -->
+      <p id="status" class="status">Ready</p>
+    </div>
+
+    <script src="index.js"></script>
+  </body>
+</html>

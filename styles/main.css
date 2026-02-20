@@ -1,0 +1,93 @@
+/* Premiere Pro panels use a dark background by default */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: #2a2a2a;
+  color: #e0e0e0;
+  font-family: Adobe Clean, Arial, sans-serif;
+  font-size: 13px;
+  padding: 12px;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.plugin-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #ffffff;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #444;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field-group label {
+  color: #c0c0c0;
+  font-size: 12px;
+}
+
+select,
+input[type="range"] {
+  width: 100%;
+  background: #3a3a3a;
+  border: 1px solid #555;
+  border-radius: 3px;
+  color: #e0e0e0;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+input[type="range"] {
+  padding: 0;
+  accent-color: #7f7fff;
+  cursor: pointer;
+}
+
+.run-button {
+  margin-top: 6px;
+  padding: 10px 0;
+  background-color: #5c5cff;
+  color: #ffffff;
+  border: none;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.run-button:hover {
+  background-color: #7373ff;
+}
+
+.run-button:disabled {
+  background-color: #444;
+  cursor: not-allowed;
+}
+
+.status {
+  font-size: 12px;
+  color: #aaa;
+  text-align: center;
+  min-height: 16px;
+}
+
+.status.error {
+  color: #ff6b6b;
+}
+
+.status.success {
+  color: #6bff6b;
+}

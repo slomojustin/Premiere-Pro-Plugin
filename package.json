@@ -1,0 +1,11 @@
+{
+  "name": "silence-cutter",
+  "version": "0.1.0",
+  "description": "Premiere Pro UXP plugin that auto-cuts silences from talking-head video",
+  "scripts": {
+    "dev": "echo 'Load the plugin folder via UXP Developer Tools in Premiere Pro'"
+  },
+  "devDependencies": {
+    "@adobe/cc-ext-uxp-types": "^7.3.1"
+  }
+}
