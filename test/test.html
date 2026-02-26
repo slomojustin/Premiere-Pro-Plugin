@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>audioAnalyzer Tests</title>
+  <style>
+    body    { font-family: monospace; padding: 24px; background: #1e1e1e; color: #d4d4d4; }
+    h1      { color: #569cd6; margin-bottom: 4px; }
+    p.desc  { color: #6a9955; margin-top: 0 }
+    .test   { margin: 10px 0; padding: 10px 14px; border-radius: 4px; }
+    .pass   { background: #1e3a1e; border-left: 4px solid #4caf50; }
+    .fail   { background: #3a1e1e; border-left: 4px solid #f44336; }
+    .label  { font-weight: bold; margin-bottom: 5px; }
+    .detail { color: #9cdcfe; font-size: 0.88em; margin: 2px 0; }
+    .err    { color: #f44336; }
+    #summary { margin-top: 20px; font-size: 1.2em; font-weight: bold; }
+    #run-btn {
+      margin: 16px 0;
+      padding: 10px 24px;
+      background: #0e639c;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 1em;
+      cursor: pointer;
+    }
+    #run-btn:hover:not(:disabled) { background: #1177bb; }
+    #run-btn:disabled { opacity: 0.5; cursor: default; }
+  </style>
+</head>
+<body>
+  <h1>audioAnalyzer.js — Test Suite</h1>
+  <p class="desc">Open this file directly in Chrome or Safari. No server needed.</p>
+
+  <button id="run-btn">Run Tests</button>
+
+  <div id="results"></div>
+  <div id="summary"></div>
+
+  <!--
+    Shim: audioAnalyzer.js uses CommonJS (module.exports).
+    Browsers don't have a global `module`, so we create one before loading the
+    script. After the script runs, module.exports.detectSilence is available.
+  -->
+  <script>var module = { exports: {} };</script>
+  <script src="../src/audioAnalyzer.js"></script>
+
+  <script>
+    const { detectSilence } = module.exports;
+
+    // ── WAV encoder ────────────────────────────────────────────────────────────
+    //
+    // Builds a minimal 16-bit mono PCM WAV buffer from an array of segments.
+    // Each segment: { type: 'noise' | 'silence', durationSec: number }
+    //
+    // 'noise'   → a 440 Hz sine wave at ~-20 dBFS  (clearly above any threshold)
+    // 'silence' → all-zero samples                  (clearly below any threshold)
+    //
+    // We use a real encoded WAV because detectSilence feeds data to
+    // AudioContext.decodeAudioData(), which requires a valid audio format.
+    //
+    function buildWav(segments, sampleRate = 44100) {
+      const counts = segments.map(s => Math.round(s.durationSec * sampleRate));
+      const totalSamples = counts.reduce((a, b) => a + b, 0);
+      const pcm = new Int16Array(totalSamples); // zero-initialised (silence by default)
+
+      let offset = 0;
+      for (let si = 0; si < segments.length; si++) {
+        if (segments[si].type === 'noise') {
+          // Amplitude 0.1 × 32767 ≈ 3277  →  ~-20 dBFS
+          for (let i = 0; i < counts[si]; i++) {
+            pcm[offset + i] = Math.round(
+              Math.sin(2 * Math.PI * 440 * (offset + i) / sampleRate) * 3277
+            );
+          }
+        }
+        // 'silence': already zero
+        offset += counts[si];
+      }
+
+      // 44-byte RIFF/WAV header + PCM data
+      const dataBytes = pcm.byteLength;
+      const buf = new ArrayBuffer(44 + dataBytes);
+      const v   = new DataView(buf);
+      const str = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+
+      str(0,  'RIFF');  v.setUint32(4,  36 + dataBytes, true);
+      str(8,  'WAVE');
+      str(12, 'fmt ');  v.setUint32(16, 16, true);            // fmt chunk size
+                        v.setUint16(20,  1, true);            // PCM
+                        v.setUint16(22,  1, true);            // mono
+                        v.setUint32(24, sampleRate,    true); // sample rate
+                        v.setUint32(28, sampleRate * 2, true);// byte rate
+                        v.setUint16(32,  2, true);            // block align
+                        v.setUint16(34, 16, true);            // bits per sample
+      str(36, 'data');  v.setUint32(40, dataBytes, true);
+      new Uint8Array(buf, 44).set(new Uint8Array(pcm.buffer));
+
+      return buf;
+    }
+
+    // ── Test runner ────────────────────────────────────────────────────────────
+
+    const results = [];
+
+    // tolerance: one window (50 ms) + a small float buffer
+    const TOLERANCE = 0.06;
+
+    async function runTest(name, segments, settings, expectedCount, expectedRanges) {
+      try {
+        const wav      = buildWav(segments);
+        const silences = await detectSilence(wav, settings);
+
+        const countOk   = silences.length === expectedCount;
+        const rangeOks  = expectedRanges.map((exp, i) => {
+          const got = silences[i];
+          if (!got) return false;
+          return Math.abs(got.start - exp.start) <= TOLERANCE
+              && Math.abs(got.end   - exp.end)   <= TOLERANCE;
+        });
+        const pass = countOk && rangeOks.every(Boolean);
+
+        results.push({ name, pass, silences, expectedCount, expectedRanges, rangeOks });
+      } catch (err) {
+        results.push({ name, pass: false, error: err.message });
+      }
+    }
+
+    // ── Test cases ─────────────────────────────────────────────────────────────
+
+    const STD = { thresholdDb: -30, minSilenceMs: 500, paddingMs: 50 };
+
+    async function runAll() {
+      // ── 1. One silence in the middle ──────────────────────────────────────
+      // Layout:  1 s noise | 1 s silence | 1 s noise
+      // Expect:  1 region  ≈ { start: 1.05, end: 1.95 }
+      //          (padding shrinks each edge by 50 ms)
+      await runTest(
+        'One silence in the middle',
+        [
+          { type: 'noise',   durationSec: 1 },
+          { type: 'silence', durationSec: 1 },
+          { type: 'noise',   durationSec: 1 },
+        ],
+        STD,
+        1,
+        [{ start: 1.05, end: 1.95 }]
+      );
+
+      // ── 2. Two silences ───────────────────────────────────────────────────
+      // Layout:  1 s noise | 1 s silence | 1 s noise | 2 s silence | 1 s noise
+      // Expect:  2 regions
+      await runTest(
+        'Two silences',
+        [
+          { type: 'noise',   durationSec: 1 },
+          { type: 'silence', durationSec: 1 },
+          { type: 'noise',   durationSec: 1 },
+          { type: 'silence', durationSec: 2 },
+          { type: 'noise',   durationSec: 1 },
+        ],
+        STD,
+        2,
+        [
+          { start: 1.05, end: 1.95 },
+          { start: 3.05, end: 4.95 },
+        ]
+      );
+
+      // ── 3. Short silence — below minSilenceMs, should be ignored ──────────
+      // Layout:  1 s noise | 0.2 s silence | 1 s noise
+      // Expect:  0 regions (0.2 s < 500 ms minimum)
+      await runTest(
+        'Short silence filtered out (< minSilenceMs)',
+        [
+          { type: 'noise',   durationSec: 1   },
+          { type: 'silence', durationSec: 0.2 },
+          { type: 'noise',   durationSec: 1   },
+        ],
+        STD,
+        0,
+        []
+      );
+
+      // ── 4. No silence at all ──────────────────────────────────────────────
+      // Layout:  3 s continuous noise
+      // Expect:  0 regions
+      await runTest(
+        'No silence in audio',
+        [
+          { type: 'noise', durationSec: 3 },
+        ],
+        STD,
+        0,
+        []
+      );
+
+      // ── 5. Silence at the very start ──────────────────────────────────────
+      // Layout:  1 s silence | 2 s noise
+      // Expect:  1 region ≈ { start: 0.05, end: 0.95 }
+      await runTest(
+        'Silence at start of file',
+        [
+          { type: 'silence', durationSec: 1 },
+          { type: 'noise',   durationSec: 2 },
+        ],
+        STD,
+        1,
+        [{ start: 0.05, end: 0.95 }]
+      );
+
+      render();
+    }
+
+    // ── Renderer ───────────────────────────────────────────────────────────────
+
+    function render() {
+      const container = document.getElementById('results');
+      let passed = 0;
+
+      for (const r of results) {
+        const div = document.createElement('div');
+        div.className = 'test ' + (r.pass ? 'pass' : 'fail');
+
+        let html = `<div class="label">${r.pass ? '✓' : '✗'}  ${r.name}</div>`;
+
+        if (r.error) {
+          html += `<div class="err">Error: ${r.error}</div>`;
+        } else {
+          const fmt    = arr => arr.length
+            ? arr.map(s => `{start: ${s.start.toFixed(3)}, end: ${s.end.toFixed(3)}}`).join('  ')
+            : '(none)';
+          const fmtExp = arr => arr.length
+            ? arr.map(s => `{start: ~${s.start.toFixed(2)}, end: ~${s.end.toFixed(2)}}`).join('  ')
+            : '(none)';
+
+          html += `<div class="detail">expected ${r.expectedCount} region(s):  ${fmtExp(r.expectedRanges)}</div>`;
+          html += `<div class="detail">got      ${r.silences.length} region(s):  ${fmt(r.silences)}</div>`;
+        }
+
+        div.innerHTML = html;
+        container.appendChild(div);
+        if (r.pass) passed++;
+      }
+
+      const summary = document.getElementById('summary');
+      const allPass = passed === results.length;
+      summary.style.color = allPass ? '#4caf50' : '#f44336';
+      summary.textContent  = `${passed} / ${results.length} tests passed`;
+    }
+
+    document.getElementById('run-btn').addEventListener('click', async () => {
+      const btn = document.getElementById('run-btn');
+      btn.disabled = true;
+      btn.textContent = 'Running…';
+      document.getElementById('results').innerHTML = '';
+      document.getElementById('summary').textContent = '';
+      results.length = 0;
+
+      await runAll();
+
+      btn.disabled = false;
+      btn.textContent = 'Run Tests';
+    });
+  </script>
+</body>
+</html>

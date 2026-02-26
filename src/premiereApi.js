@@ -74,7 +74,7 @@ async function readFileAsBuffer(filePath) {
 
   // getEntryWithUrl() accepts a file:// URL or an absolute path.
   // On macOS, "/Users/..." works directly.
-  const entry = await fs.getEntryWithUrl("file://" + filePath);
+  const entry = await fs.getEntryWithUrl(encodeURI("file://" + filePath));
   const data = await entry.read({ format: uxp.storage.formats.binary });
 
   // data is a UXP-specific binary object; convert it to a standard ArrayBuffer
